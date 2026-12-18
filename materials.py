@@ -76,7 +76,7 @@ def export(dest, subject, title, events, duration, issues, date=None, history=No
         normal.paragraph_format.line_spacing = 1.16
         normal.paragraph_format.space_after = Pt(6)
 
-        label(section.header.paragraphs[0], "STUDIA     /     " + subject.upper())
+        label(section.header.paragraphs[0], "LECTURESCRIBE     /     " + subject.upper())
         footer = section.footer.paragraphs[0]
         footer.alignment = 2
         label(footer, "Transkrypcja automatyczna     /     ")

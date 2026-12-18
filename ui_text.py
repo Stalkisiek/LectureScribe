@@ -3,7 +3,7 @@ polish = False
 
 STRINGS = {
     "Bez obrazu • tylko dźwięk":"Audio only",
-    "Studia • Rejestrator wykładów":"Studia • Lecture recorder",
+    "LectureScribe • Rejestrator wykładów":"LectureScribe • Lecture recorder",
     "   /   Rejestrator wykładów":"   /   Lecture recorder",
     "Kontynuuj wykład":"Continue lecture",
     "Nowe nagranie":"New recording",
@@ -37,7 +37,7 @@ STRINGS = {
     "Przetworzono ":"Processed ",
     "Pozostało ":"Remaining ",
     "Wybierz okno, aby zobaczyć podgląd":"Select a window to preview it here",
-    "Studia • Podgląd okna":"Studia • Window preview",
+    "LectureScribe • Podgląd okna":"LectureScribe • Window preview",
     "Powiększ":"Enlarge", "Wznów":"Resume",
     "Okno aplikacji":"App window",
     "Film z dźwiękiem i kadry":"Video with audio and snapshots",

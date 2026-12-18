@@ -45,7 +45,7 @@ class Tests(unittest.TestCase):
             (4,"Dlaczego?"),(7,"Ostatnie słowo")])
 
     def test_quick_resume_after_stop(self):
-        import studia as s
+        import lecturescribe as s
         app = s.QApplication.instance() or s.QApplication([])
         settings = s.QSettings(str(self.root.parent/"prefs.ini"),s.QSettings.Format.IniFormat)
         with patch.object(s, "QSettings", return_value=settings), \
@@ -116,7 +116,7 @@ class Tests(unittest.TestCase):
             w.close()
 
     def test_quick_resume_reconnects_only_after_first_frame(self):
-        import studia as s
+        import lecturescribe as s
         app = s.QApplication.instance() or s.QApplication([])
         settings = s.QSettings(str(self.root.parent/"prefs.ini"),s.QSettings.Format.IniFormat)
         make_clip(self.root, "[00:00:00] Test.")
@@ -371,7 +371,7 @@ class Tests(unittest.TestCase):
             self.assertIsNone(closing.remaining(500,0,120))
 
     def test_ui_language_and_auto_leave(self):
-        import studia as s
+        import lecturescribe as s
         app = s.QApplication.instance() or s.QApplication([])
         settings = s.QSettings(str(self.root.parent/"prefs.ini"),s.QSettings.Format.IniFormat)
         with patch.object(s,"QSettings",return_value=settings), patch.object(engine,"outputs",return_value=[]):

@@ -101,10 +101,10 @@ class Bus(QObject):
 
 
 class Window(QMainWindow):
-    def __init__(self):
+    def __init__(self, settings_path=ROOT / "LectureScribe.ini"):
         super().__init__()
-        self.setWindowTitle(tr("Studia • Lecture recorder"))
-        self.setWindowIcon(QIcon(str(ROOT / "assets/studia.svg")))
+        self.setWindowTitle(tr("LectureScribe • Lecture recorder"))
+        self.setWindowIcon(QIcon(str(ROOT / "assets/lecturescribe.svg")))
         self.resize(1190, min(880, QApplication.primaryScreen().availableGeometry().height() - 55))
         self.bus = Bus()
         self.bus.event.connect(self.receive)
@@ -125,7 +125,7 @@ class Window(QMainWindow):
         self.done = self.words = self.slides = 0
         self.events = []
         self.issues = []
-        self.settings = QSettings(str(ROOT / "Studia.ini"), QSettings.Format.IniFormat)
+        self.settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
         ui_text.polish = self.settings.value("interface", "en") == "pl"
         self.dark = self.settings.value("dark", True, type=bool)
         self.links = json.loads(self.settings.value("subjectFolders", "{}"))
@@ -158,7 +158,7 @@ class Window(QMainWindow):
         icon = label("")
         icon.setPixmap(self.windowIcon().pixmap(QSize(36, 36)))
         top.addWidget(icon)
-        top.addWidget(label("Studia", "brand"))
+        top.addWidget(label("LectureScribe", "brand"))
         top.addWidget(label(tr("   /   Lecture recorder")))
         top.addStretch()
         self.resume_btn = button(tr("Continue lecture"), self.choose_history)
@@ -286,7 +286,7 @@ class Window(QMainWindow):
         self.preview.setMinimumHeight(138)
         image_panel.addWidget(self.preview, 11)
         self.viewer = QDialog(self)
-        self.viewer.setWindowTitle(tr("Studia • Window preview"))
+        self.viewer.setWindowTitle(tr("LectureScribe • Window preview"))
         self.viewer.resize(940, 560)
         self.large_preview = label("", "preview")
         self.large_preview.setAlignment(ALIGN.AlignCenter)
@@ -1072,15 +1072,31 @@ class Window(QMainWindow):
             QMessageBox.information(self, tr("Processing"), tr("Please wait for transcription and document export to finish."))
 
 
+def migrate_local_files(root):
+    """Keep local settings and diagnostics when upgrading an existing installation."""
+    for suffix in (".log", ".ini"):
+        old = root / ("Studia" + suffix)
+        new = root / ("LectureScribe" + suffix)
+        if old.is_file() and not new.exists():
+            try:
+                old.rename(new)
+            except PermissionError:
+                # A running older version may still be using these files.
+                if suffix == ".ini":
+                    return old
+    return root / "LectureScribe.ini"
+
+
 def main():
     os.chdir(ROOT)
+    settings_path = migrate_local_files(ROOT)
     if not sys.stderr:
-        sys.stderr = open(ROOT / "Studia.log", "a", encoding="utf-8", buffering=1)
+        sys.stderr = open(ROOT / "LectureScribe.log", "a", encoding="utf-8", buffering=1)
     if not sys.stdout:
         sys.stdout = sys.stderr
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    window = Window()
+    window = Window(settings_path)
     window.show()
     return app.exec()
 

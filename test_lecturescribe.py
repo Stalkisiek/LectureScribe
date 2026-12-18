@@ -23,8 +23,22 @@ class Tests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dest = Path(tmp.name)
 
+    def test_upgrade_local_files(self):
+        import lecturescribe as s
+        (self.dest / "Studia.ini").write_text("interface=pl")
+        (self.dest / "Studia.log").write_text("older log")
+        with (self.dest / "Studia.log").open("a"):
+            with (self.dest / "Studia.ini").open("r"):
+                self.assertEqual(s.migrate_local_files(self.dest), self.dest / "Studia.ini")
+            self.assertEqual(s.migrate_local_files(self.dest), self.dest / "LectureScribe.ini")
+        self.assertEqual((self.dest / "LectureScribe.ini").read_text(), "interface=pl")
+        (self.dest / "Studia.ini").write_text("old settings")
+        s.migrate_local_files(self.dest)
+        self.assertEqual((self.dest / "LectureScribe.log").read_text(), "older log")
+        self.assertEqual((self.dest / "LectureScribe.ini").read_text(), "interface=pl")
+
     def test_default_and_legacy_course_folders(self):
-        import studia as s
+        import lecturescribe as s
         app = s.QApplication.instance() or s.QApplication([])
         old = self.dest / "Wyklady" / "Fizyka"
         old.mkdir(parents=True)
@@ -41,9 +55,9 @@ class Tests(unittest.TestCase):
             w.close()
 
     def test_subject_folders(self):
-        import studia as s
+        import lecturescribe as s
         app = s.QApplication.instance() or s.QApplication([])
-        source = self.dest / "OneDrive - Studia" / "Fizyka"
+        source = self.dest / "OneDrive - Courses" / "Fizyka"
         source.mkdir(parents=True)
         settings = s.QSettings(str(self.dest/"prefs.ini"),s.QSettings.Format.IniFormat)
         with patch.object(s,"QSettings",return_value=settings), patch.object(e,"outputs",return_value=[]):
@@ -69,16 +83,16 @@ class Tests(unittest.TestCase):
                 e.folder_for("Fizyka",title,str(self.dest / "missing"))
             w.close()
 
-    @unittest.skipUnless(os.getenv("STUDIA_WINDOW_TEST"), "Requires interactive Windows desktop")
+    @unittest.skipUnless(os.getenv("LECTURESCRIBE_WINDOW_TEST"), "Requires interactive Windows desktop")
     def test_native_preview(self):
-        import studia as s
+        import lecturescribe as s
         app = s.QApplication.instance() or s.QApplication([])
         w = s.Window()
         target = s.QWidget()
         cover = s.QWidget()
         for win, color in [(target, "#12bc97"), (cover, "#d0661a")]:
             win.setAttribute(s.Qt.WidgetAttribute.WA_ShowWithoutActivating)
-            win.setWindowTitle("Okno testowe Studia")
+            win.setWindowTitle("LectureScribe test window")
             win.setGeometry(60, 130, 400, 245)
             win.setStyleSheet("background:" + color)
             win.show()
@@ -119,7 +133,7 @@ class Tests(unittest.TestCase):
             target.close()
 
     def test_theme_persistence(self):
-        import studia as s
+        import lecturescribe as s
         app = s.QApplication.instance() or s.QApplication([])
         app.setStyle("Fusion")
         settings = s.QSettings(str(self.dest/"temp.ini"),s.QSettings.Format.IniFormat)
@@ -182,13 +196,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(doc.inline_shapes), 1)
         self.assertIn("Drugi tekst", [p.text[-11:] for p in doc.paragraphs])
 
-    @unittest.skipUnless(os.getenv("STUDIA_SAMPLE"), "Provide STUDIA_SAMPLE to test speech")
+    @unittest.skipUnless(os.getenv("LECTURESCRIBE_SAMPLE"), "Provide LECTURESCRIBE_SAMPLE to test speech")
     def test_live_session(self):
-        import studia as s
+        import lecturescribe as s
         from PySide6.QtGui import QPixmap
         from unittest.mock import MagicMock
         app = s.QApplication.instance() or s.QApplication([])
-        with wave.open(os.environ["STUDIA_SAMPLE"]) as data:
+        with wave.open(os.environ["LECTURESCRIBE_SAMPLE"]) as data:
             samples = np.frombuffer(data.readframes(data.getnframes()), "<i2").astype("f")/32768
         stereo = np.repeat(e.soxr.resample(samples,16000,48000),2)
         device = dict(name="Test", index=1, maxInputChannels=2,
@@ -249,9 +263,9 @@ class Tests(unittest.TestCase):
                 self.assertEqual(len(movie.streams.audio),1)
             w.close()
 
-    @unittest.skipUnless(os.getenv("STUDIA_SAMPLE"), "Provide STUDIA_SAMPLE to test speech")
+    @unittest.skipUnless(os.getenv("LECTURESCRIBE_SAMPLE"), "Provide LECTURESCRIBE_SAMPLE to test speech")
     def test_end_to_end(self):
-        import studia as s
+        import lecturescribe as s
         app = s.QApplication.instance() or s.QApplication([])
         app.setStyle("Fusion")
         app.setStyleSheet((e.ROOT/'style.qss').read_text(encoding="utf-8"))
@@ -260,7 +274,7 @@ class Tests(unittest.TestCase):
             w = s.Window()
             w.title_edit.setText("Energia kinetyczna")
             w.subject.setCurrentText("Fizyka")
-            w.begin(Path(os.environ["STUDIA_SAMPLE"]))
+            w.begin(Path(os.environ["LECTURESCRIBE_SAMPLE"]))
             start = time.monotonic()
             while w.busy and time.monotonic()-start < 90:
                 app.processEvents()
@@ -276,8 +290,8 @@ class Tests(unittest.TestCase):
                 w.open_word()
                 open_file.assert_called_once_with(w.dest / "Working/Lecture.docx")
             self.assertIn("Proszę zapamiętać", (w.dest/"Transcript.txt").read_text(encoding="utf-8-sig"))
-            if os.getenv("STUDIA_RENDER"):
-                w.grab().save(os.environ["STUDIA_RENDER"])
+            if os.getenv("LECTURESCRIBE_RENDER"):
+                w.grab().save(os.environ["LECTURESCRIBE_RENDER"])
             w.close()
 
 

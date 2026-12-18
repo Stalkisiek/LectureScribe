@@ -12,7 +12,8 @@ PROMPT = f"{WORKING}/Notes.md"
 SLIDES = "Slides"
 OLD_SLIDES = f"{WORKING}/Slides"
 OLD_PARTS = f"{WORKING}/Parts"
-LOCK = f"{WORKING}/.studia.lock"
+LOCK = f"{WORKING}/.lecturescribe.lock"
+OLD_LOCK = f"{WORKING}/.studia.lock"
 
 OUTPUTS = (DOC, TEXT, AUDIO, VIDEO, MARKS, META, PROMPT)
 LEGACY = {

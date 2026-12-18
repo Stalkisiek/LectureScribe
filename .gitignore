@@ -12,9 +12,11 @@ __pycache__/
 *.lnk
 *.pyc
 Studia.ini
+LectureScribe.ini
 .env
 .env.*
 .studia.lock
+.lecturescribe.lock
 Czesci/
 Slajdy/
 Nagranie.wav

@@ -1,4 +1,4 @@
-"""Reopen completed Studia sessions and join a continuation without writing into live files."""
+"""Reopen completed LectureScribe sessions and join a continuation without writing into live files."""
 import ctypes
 from ctypes import wintypes as wt
 from dataclasses import dataclass
@@ -20,7 +20,7 @@ from engine import RATE, stamp
 import materials
 from sentences import records, grouped
 from screen_video import FPS
-from layout import (AUDIO, DOC, LEGACY, LOCK, MARKS, META, OLD_PARTS, OUTPUTS, PROMPT, SCREEN,
+from layout import (AUDIO, DOC, LEGACY, LOCK, MARKS, META, OLD_LOCK, OLD_PARTS, OUTPUTS, PROMPT, SCREEN,
                     SLIDES, TEXT, VIDEO, WORKING, existing, is_legacy)
 
 
@@ -40,7 +40,7 @@ def ensure_closed(path):
 def audio_frames(path):
     with wave.open(str(path), "rb") as wav:
         if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (RATE,1,2):
-            raise ValueError("Obsługiwane są nagrania WAV z aplikacji Studia.")
+            raise ValueError("Obsługiwane są nagrania WAV z aplikacji LectureScribe.")
         if wav.getnframes() == 0:
             raise ValueError("Nagranie jest puste.")
         return wav.getnframes()
@@ -74,7 +74,9 @@ class History:
     def start_part(self):
         import msvcrt
         (self.root / WORKING).mkdir(exist_ok=True)
-        lock = (self.root / LOCK).open("a+b")
+        # Older versions may be recording into the same lecture.
+        path = self.root / OLD_LOCK
+        lock = (path if path.exists() else self.root / LOCK).open("a+b")
         try:
             lock.seek(0)
             try:
