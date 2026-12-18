@@ -15,10 +15,11 @@ from urllib.request import url2pathname
 import numpy as np
 import pyaudiowpatch as pa
 import soxr
+import layout
 from sentences import Sentences
 
 ROOT = Path(__file__).resolve().parent
-LIBRARY = ROOT / "Wyklady"
+LIBRARY = ROOT / "Lectures"
 MODEL = ROOT / "models" / "turbo"
 RATE = 16000
 DLLS = []
@@ -38,7 +39,7 @@ def safe_name(name):
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', name).strip(" .")[:60].rstrip(' .')
     if re.fullmatch(r'(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?', name):
         name = "_" + name
-    return name or "Ogólne"
+    return name or "General"
 
 
 def subject_folder(subject, location=""):
@@ -58,16 +59,17 @@ def subject_folder(subject, location=""):
 
 def folder_for(subject, title, location=""):
     parent = subject_folder(subject, location)
-    name = title.strip() or datetime.now().strftime("%Y-%m-%d %H.%M.%S") + " - Wykład"
+    name = title.strip() or datetime.now().strftime("%Y-%m-%d %H.%M.%S") + " - Lecture"
     if name != safe_name(name):
         raise ValueError("Wpisz poprawną nazwę jednego podfolderu bez znaków specjalnych ani ścieżki.")
     for i in range(1000):
         dest = parent / (name if not i else f"{name} ({i})")
         try:
             dest.mkdir(parents=not location.strip())
-            return dest
         except FileExistsError:
             continue
+        (dest / layout.WORKING).mkdir()
+        return dest
     raise FileExistsError(name)
 
 
@@ -228,7 +230,7 @@ def transcribe(source, dest, recognizer, language, notify):
             recognizer.load(cpu=True)
         notify("ready", recognizer.mode)
         sentences = Sentences()
-        with (dest / "Transkrypcja.txt").open("wb") as out:
+        with (dest / layout.TEXT).open("wb") as out:
             out.write(b"\xef\xbb\xbf")
             def publish(lines):
                 for t, text in lines:

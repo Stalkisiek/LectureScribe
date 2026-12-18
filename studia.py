@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 import engine as e
 import materials
 import lecture
+import layout
 from screen_video import ScreenVideo, FPS
 
 ALIGN = Qt.AlignmentFlag
@@ -129,6 +130,12 @@ class Window(QMainWindow):
         self.dark = self.settings.value("dark", True, type=bool)
         self.links = json.loads(self.settings.value("subjectFolders", "{}"))
         e.LIBRARY.mkdir(exist_ok=True)
+        # Keep previously discovered courses accessible without moving personal folders.
+        old_library = e.LIBRARY.with_name("Wyklady")
+        if old_library.is_dir():
+            for course in old_library.iterdir():
+                if course.is_dir() and not (e.LIBRARY / course.name).exists():
+                    self.links.setdefault(course.name, str(course))
         self.build()
         self.apply_theme()
         self.refresh()
@@ -408,9 +415,9 @@ class Window(QMainWindow):
         self.update_destination()
 
     def update_destination(self):
-        subject = self.subject.currentText().strip() or "Ogólne"
+        subject = self.subject.currentText().strip() or "General"
         path = self.location.text().strip().strip('"') or str(e.LIBRARY / e.safe_name(subject))
-        title = self.title_edit.text().strip() or tr("[date and time] - Wykład")
+        title = self.title_edit.text().strip() or tr("[date and time] - Lecture")
         dest = str(Path(path) / title)
         self.destination.setToolTip(dest)
         self.destination.setText(tr("Save to\n") + self.destination.fontMetrics().elidedText(
@@ -436,9 +443,9 @@ class Window(QMainWindow):
     def store_subject(self):
         name = self.subject.currentText().strip()
         value = self.location.text().strip()
-        folder = e.subject_folder(name or "Ogólne", value)
+        folder = e.subject_folder(name or "General", value)
         if not name:
-            name = (folder.name if value else "") or "Ogólne"
+            name = (folder.name if value else "") or "General"
         if value:
             self.links[name] = str(folder)
         else:
@@ -453,7 +460,7 @@ class Window(QMainWindow):
 
     def open_subject(self):
         try:
-            folder = e.subject_folder(self.subject.currentText().strip() or "Ogólne", self.location.text())
+            folder = e.subject_folder(self.subject.currentText().strip() or "General", self.location.text())
             os.startfile(folder if folder.is_dir() else e.LIBRARY)
         except (ValueError, OSError) as exc:
             self.warn(str(exc))
@@ -623,8 +630,8 @@ class Window(QMainWindow):
         self.mode_picker.setEnabled(bool(self.picker.currentData()))
         self.mark.setEnabled(False)
         self.folder.setEnabled(bool(self.dest))
-        self.word.setEnabled(bool(self.dest and (self.dest / "Wyklad.docx").exists()))
-        self.notes.setVisible(bool(self.dest and (self.dest / "Do notatek.md").exists()))
+        self.word.setEnabled(bool(self.dest and layout.existing(self.dest, layout.DOC).is_file()))
+        self.notes.setVisible(bool(self.dest and layout.existing(self.dest, layout.PROMPT).is_file()))
         self.copy.setEnabled(bool(self.words))
         self.volume.setValue(0)
         self.sound_label.setText(tr("All apps on this audio output"))
@@ -709,7 +716,7 @@ class Window(QMainWindow):
 
     def begin(self, path=None):
         title = self.title_edit.text().strip()
-        self.topic = title or (path.stem if path else "Wykład")
+        self.topic = title or (path.stem if path else "Lecture")
         try:
             if self.history:
                 self.part = self.history.start_part()
@@ -748,7 +755,7 @@ class Window(QMainWindow):
         for w in self.controls + [self.word, self.start, self.copy]:
             w.setEnabled(False)
         self.folder.setEnabled(True)
-        self.source = e.Capture(self.part / "Nagranie.wav", self.device.currentData(), self.bus.event.emit)
+        self.source = e.Capture(self.part / layout.AUDIO, self.device.currentData(), self.bus.event.emit)
         self.tick()
         if path:
             e.launch(e.load_audio, path, self.source.path, self.bus.event.emit)
@@ -866,7 +873,7 @@ class Window(QMainWindow):
                 self.warn(" ".join(self.issues))
             self.state.setText(tr("Saved with warnings") if self.issues else tr("Lecture saved"))
             if not self.words:
-                self.empty.setText(tr("No speech detected. Check Nagranie.wav."))
+                self.empty.setText(tr("No speech detected. Check Working/Recording.wav."))
             self.set_idle()
             if resume and self.recent_recording:
                 self.request_start(resume=True)
@@ -947,7 +954,7 @@ class Window(QMainWindow):
                     self.issues.append(f"Pominięte klatki wideo: {self.video.skipped}.")
             except Exception:
                 traceback.print_exc()
-                self.issues.append("Nie udało się zapisać MP4. Sprawdź pliki Ekran.mkv i Nagranie.wav.")
+                self.issues.append(tr("MP4 export failed. Check Working/Screen.mkv and Working/Recording.wav."))
         try:
             if self.history:
                 lecture.merge(self.history, self.part, self.events, self.issues)
@@ -985,13 +992,13 @@ class Window(QMainWindow):
 
     def open_word(self):
         try:
-            os.startfile(self.dest / "Wyklad.docx")
+            os.startfile(layout.existing(self.dest, layout.DOC))
         except OSError:
-            self.warn(tr("Open Wyklad.docx with a Word-compatible app."))
+            self.warn(tr("Open the lecture document with a Word-compatible app."))
             os.startfile(self.dest)
 
     def copy_request(self):
-        task = (self.dest / "Do notatek.md").read_text(encoding="utf-8")
+        task = layout.existing(self.dest, layout.PROMPT).read_text(encoding="utf-8")
         QApplication.clipboard().setText(f"Materiały znajdują się w folderze „{self.dest}”.\n\n{task}")
         self.notes.setText(tr("Paste in T3 Code"))
         QTimer.singleShot(2000, lambda: self.notes.setText(tr("Copy notes prompt")))
@@ -1028,7 +1035,7 @@ class Window(QMainWindow):
                                          self.detector.changed(self.detector.last, self.detector.candidate)):
             self.last_slide = t
             self.detector.last = self.detector.candidate
-            folder = self.part / "Slajdy"
+            folder = self.part / layout.SLIDES
             folder.mkdir(exist_ok=True)
             name = folder / f"{self.slides+1:04}_{e.stamp(t + self.offset).replace(':','-')}.jpg"
             if not self.video:
@@ -1036,7 +1043,7 @@ class Window(QMainWindow):
             im.save(name, quality=91)
             self.slides += 1
             self.events.append((t + self.offset, "slide", name))
-            materials.append_event(self.part, t, "Slajdy/" + name.name)
+            materials.append_event(self.part, t, name.relative_to(self.part).as_posix())
 
     def closeEvent(self, event):
         if not self.busy:

@@ -17,11 +17,13 @@ Po kliknięciu **Stop recording** obok **New recording** pojawia się **Resume l
 Żeby wrócić do wcześniejszego wykładu lub kontynuować po ponownym uruchomieniu programu, skorzystaj z przycisku w górnym pasku.
 
 1. Zakończ pierwszą część przez **Stop recording** i poczekaj na **Lecture saved**. Jeżeli nadal działa starsza wersja aplikacji, zamknij ją po zapisaniu i uruchom ponownie ze skrótu.
-2. Kliknij **Continue lecture** i wskaż podfolder wykładu zawierający pliki Nagranie.wav, Transkrypcja.txt i Wyklad.docx. Wczytasz tekst, czas, kadry oraz znaczniki. Samo otwarcie folderu nic nie dogrywa.
+2. Kliknij **Continue lecture** i wskaż folder wykładu z plikiem `Transcript.txt`. Aplikacja wczyta tekst, czas, kadry i znaczniki. Możesz też wybrać starszy wykład z plikiem `Transkrypcja.txt`. Samo otwarcie folderu nic w nim nie zmienia.
 3. Wybierz ponownie źródło dźwięku i okno aplikacji. Sprawdź podgląd i kliknij **Resume recording**. **Resume** obok miniatury dotyczy tylko podglądu obrazu.
 4. Zamknij poprzedni dokument Word i odtwarzacz nagrania przed połączeniem plików. Kliknij **Stop recording** i poczekaj na zakończenie zapisu.
 
-Nowy fragment zaczyna się w chwili zakończenia poprzedniego, bez czasu przerwy. W folderze głównym znajdziesz połączony WAV, transkrypcję, znaczniki, dokument Word i film, jeżeli nagrywano obraz. Części bez obrazu mają w filmie czarne tło. W folderze `Czesci` zostają wcześniejsze pliki w `Przed` oraz nowy fragment w `Dogrywka`. Zostaw miejsce na dysku na kopie i pliki tymczasowe. Przy kontynuacji aplikacja generuje dokument Word od nowa, więc własne zmiany w poprzednim dokumencie pozostaną w kopii. Program blokuje dołączanie do pliku, który jest jeszcze nagrywany.
+Nowy fragment zaczyna się w chwili zakończenia poprzedniego, bez czasu przerwy. Części bez obrazu mają w filmie czarne tło. W `Working/Parts` każda kontynuacja ma osobny folder z kopią wcześniejszych plików w `Before` i nowym fragmentem w `Continuation`. Po udanym połączeniu starszego wykładu aplikacja zapisuje wynik w nowym układzie, a poprzednie materiały zachowuje w `Before` pod oryginalnymi nazwami.
+
+Zostaw miejsce na dysku na kopie i pliki tymczasowe. Przy kontynuacji aplikacja generuje dokument Word od nowa, więc własne zmiany w poprzednim dokumencie pozostaną w kopii. Program blokuje dołączanie do pliku, który jest jeszcze nagrywany.
 
 ## Teams i automatyczne wyjście
 
@@ -68,7 +70,13 @@ Film ma maksymalnie 1920 × 1080 pikseli i około 8 klatek na sekundę. Program 
 
 Procent pokazuje, ile dotychczas nagranego dźwięku model już przetworzył, łącznie z ciszą. Podczas nagrywania może spadać, ponieważ przybywa audio. Opóźnienie to czas pozostający do rozpoznania. Tekst aktualizuje się zwykle co 6–10 sekund plus czas obliczeń. Model Whisper large-v3-turbo działa lokalnie przez faster-whisper, w pierwszej kolejności na GPU. Tryb CPU jest wolniejszy. Sprawdź szczególnie wzory, nazwiska i liczby.
 
-W podfolderze wykładu znajdziesz nagranie WAV, transkrypcję TXT ze znacznikami czasu i dokument Word z przebiegiem wykładu. Zależnie od trybu pojawią się również folder Slajdy, film MP4 i plik znaczników. Dokument Word zawiera transkrypcję i obrazy. Aby uzyskać opracowane notatki, kliknij **Kopiuj polecenie do notatek** i wklej je do rozmowy w T3 Code na tym komputerze. Dopiero wtedy zlecasz dodatkową analizę materiałów. Możesz wcześniej przejrzeć polecenie w pliku `Do notatek.md`.
+Aplikacja zapisuje wykład w wybranym folderze przedmiotu. Domyślna biblioteka to `Lectures`. Wcześniejsze przedmioty z `Wyklady` pozostają dostępne na liście.
+
+- `Transcript.txt` jest jedynym plikiem zapisywanym bezpośrednio w folderze wykładu. Zawiera transkrypcję ze znacznikami czasu.
+- `Video/Lecture.mp4` zawiera film z dźwiękiem. Folder `Video` powstaje tylko przy zapisie filmu.
+- `Working` zawiera nagranie `Recording.wav`, dokument Word z kadrami `Lecture.docx`, metadane `Lecture.json` i polecenie `Notes.md`. Zależnie od trybu pojawią się też znaczniki `Markers.txt`, kadry w `Slides` oraz fragmenty i kopie w `Parts`.
+
+Zachowaj folder `Working`, żeby móc wznowić wykład. Aby uzyskać opracowane notatki, kliknij **Kopiuj polecenie do notatek** i wklej je do rozmowy w T3 Code na tym komputerze. Dopiero wtedy zlecasz dodatkową analizę materiałów. Możesz wcześniej przejrzeć polecenie w pliku `Working/Notes.md`.
 
 **Wczytaj nagranie** pozwala przetworzyć istniejący plik lub ponowić transkrypcję z WAV po błędzie. Przy imporcie wideo program analizuje wyłącznie dźwięk. Wynik trafia do nowego folderu. Jeżeli wystąpią problemy, sprawdź komunikat w oknie i plik `Studia.log`.
 

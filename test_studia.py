@@ -23,6 +23,23 @@ class Tests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dest = Path(tmp.name)
 
+    def test_default_and_legacy_course_folders(self):
+        import studia as s
+        app = s.QApplication.instance() or s.QApplication([])
+        old = self.dest / "Wyklady" / "Fizyka"
+        old.mkdir(parents=True)
+        settings = s.QSettings(str(self.dest/"prefs.ini"),s.QSettings.Format.IniFormat)
+        with patch.object(e, "LIBRARY", self.dest / "Lectures"), patch.object(e, "outputs", return_value=[]), \
+                patch.object(s, "QSettings", return_value=settings):
+            w = s.Window()
+            w.subject.setCurrentText("Fizyka")
+            self.assertEqual(Path(w.location.text()), old)
+            folder = e.folder_for("", "")
+            self.assertEqual(folder.parent, self.dest / "Lectures/General")
+            self.assertTrue(folder.name.endswith(" - Lecture"))
+            self.assertTrue((folder / "Working").is_dir())
+            w.close()
+
     def test_subject_folders(self):
         import studia as s
         app = s.QApplication.instance() or s.QApplication([])
@@ -161,7 +178,7 @@ class Tests(unittest.TestCase):
             self.assertAlmostEqual(times[-1], 1.875, delta=.025)
         materials.export(self.dest,"Fizyka","Ruch",[(.1,"line","Prędkość"),(.2,"slide",self.dest/"slide.jpg"),
                          (.3,"mark","Wzór"),(.4,"line","Drugi tekst")],2,[])
-        doc = Document(str(self.dest/"Wyklad.docx"))
+        doc = Document(str(self.dest/"Working/Lecture.docx"))
         self.assertEqual(len(doc.inline_shapes), 1)
         self.assertIn("Drugi tekst", [p.text[-11:] for p in doc.paragraphs])
 
@@ -219,7 +236,15 @@ class Tests(unittest.TestCase):
             self.assertTrue(w.word.isEnabled())
             self.assertEqual(w.slides,1)
             self.assertFalse(w.issues)
-            with av.open(str(w.dest/'Pokaz.mp4')) as movie:
+            self.assertEqual({p.name for p in w.dest.iterdir()}, {"Working", "Video", "Transcript.txt"})
+            self.assertTrue((w.dest / "Working/Markers.txt").is_file())
+            self.assertEqual(len(list(w.dest.glob("Working/Slides/*.jpg"))), 1)
+            with patch.object(s.QApplication, "clipboard") as clipboard:
+                w.copy_request()
+                prompt = clipboard.return_value.setText.call_args.args[0]
+            for item in ("Transcript.txt", "Working/Slides", "Video/Lecture.mp4"):
+                self.assertIn(item, prompt)
+            with av.open(str(w.dest/'Video/Lecture.mp4')) as movie:
                 self.assertAlmostEqual(movie.duration/1e6,15.5,delta=.5)
                 self.assertEqual(len(movie.streams.audio),1)
             w.close()
@@ -246,7 +271,11 @@ class Tests(unittest.TestCase):
             self.assertTrue(w.word.isEnabled())
             self.assertEqual(w.bar.value(),100)
             self.assertEqual(w.done,w.source.frames)
-            self.assertIn("Proszę zapamiętać", (w.dest/"Transkrypcja.txt").read_text(encoding="utf-8-sig"))
+            self.assertEqual({p.name for p in w.dest.iterdir()}, {"Working", "Transcript.txt"})
+            with patch.object(s.os, "startfile") as open_file:
+                w.open_word()
+                open_file.assert_called_once_with(w.dest / "Working/Lecture.docx")
+            self.assertIn("Proszę zapamiętać", (w.dest/"Transcript.txt").read_text(encoding="utf-8-sig"))
             if os.getenv("STUDIA_RENDER"):
                 w.grab().save(os.environ["STUDIA_RENDER"])
             w.close()

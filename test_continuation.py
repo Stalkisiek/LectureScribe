@@ -19,7 +19,7 @@ from screen_video import ScreenVideo
 
 
 def make_clip(root, text, video=None):
-    root.mkdir(exist_ok=True)
+    (root / "Working").mkdir(parents=True, exist_ok=True)
     with wave.open(str(root/lecture.AUDIO), 'wb') as file:
         file.setparams((1,2,16000,0,'NONE','NONE'))
         file.writeframes(bytes(64000))
@@ -97,6 +97,8 @@ class Tests(unittest.TestCase):
             finish_part("Third.")
             w.save()
             self.assertEqual(lecture.read_history(self.root).frames, 6 * engine.RATE)
+            self.assertEqual({p.name for p in self.root.iterdir()}, {"Transcript.txt", "Working"})
+            self.assertEqual(len(list(self.root.glob("Working/Parts/*/Continuation"))), 2)
             w.start.click()
             self.assertNotEqual(w.dest, self.root)
             self.assertEqual(w.offset, 0)
@@ -152,7 +154,7 @@ class Tests(unittest.TestCase):
         finally:
             first.unlock()
 
-    def test_resume_legacy_and_merge(self):
+    def test_resume_and_merge(self):
         make_clip(self.root,"[00:00:00] Pierwsze\n[00:00:01] zdanie.\n",(320,180))
         Document().save(self.root / lecture.DOC)
         (self.root / lecture.MARKS).write_text("[00:00:01] Uwaga\n",encoding="utf-8")
@@ -161,7 +163,7 @@ class Tests(unittest.TestCase):
         part = history.start_part()
         try:
             make_clip(part,"[00:00:00] Druga część.",(400,200))
-            slides = part / "Slajdy"
+            slides = part / "Working/Slides"
             slides.mkdir()
             image = slides/"0001_00-00-03.jpg"
             Image.new("RGB",(200,100),"green").save(image)
@@ -174,7 +176,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(merged.events[-2],(2,"line","Druga część."))
         self.assertTrue(merged.events[-1][2].is_file())
         self.assertEqual(len(Document(self.root/lecture.DOC).inline_shapes),1)
-        self.assertEqual(lecture.audio_frames(part.parent/"Przed"/lecture.AUDIO),2*engine.RATE)
+        self.assertEqual(lecture.audio_frames(part.parent/"Before"/lecture.AUDIO),2*engine.RATE)
         with av.open(str(self.root/lecture.VIDEO)) as container:
             self.assertAlmostEqual(container.duration/1e6,4,delta=.1)
             self.assertGreater(max(f.time for f in container.decode(video=0)),3.7)
@@ -188,10 +190,57 @@ class Tests(unittest.TestCase):
         with av.open(str(self.root/lecture.VIDEO)) as movie:
             self.assertAlmostEqual(movie.duration/1e6,6,delta=.1)
 
+    def make_legacy(self):
+        make_clip(self.root, "[00:00:00] Start.", (320,180))
+        (self.root / lecture.AUDIO).rename(self.root / "Nagranie.wav")
+        (self.root / lecture.TEXT).rename(self.root / "Transkrypcja.txt")
+        (self.root / lecture.VIDEO).rename(self.root / "Pokaz.mp4")
+        (self.root / "Video").rmdir()
+        (self.root / "Working").rmdir()
+        Document().save(self.root / "Wyklad.docx")
+        (self.root / "Slajdy").mkdir()
+        slide = "Slajdy/0001_00-00-01.jpg"
+        Image.new("RGB",(200,100),"green").save(self.root / slide)
+        (self.root / "Znaczniki.txt").write_text(f"[00:00:01] {slide}\n", encoding="utf-8")
+        (self.root / "personal.txt").write_text("keep")
+
+    def test_legacy_layout_upgraded_only_on_save(self):
+        self.make_legacy()
+        history = lecture.read_history(self.root)
+        self.assertEqual(history.events[-1][1], "slide")
+        self.assertFalse((self.root / "Working").exists())
+        part = history.start_part()
+        self.addCleanup(history.unlock)
+        self.assertTrue((self.root / "Nagranie.wav").is_file())
+        make_clip(part, "[00:00:00] Next.")
+        lecture.merge(history, part, history.events + [(2, "line", "Next.")], [])
+        self.assertEqual({p.name for p in self.root.iterdir()},
+                         {"Transcript.txt", "Working", "Video", "personal.txt"})
+        self.assertEqual((self.root / "personal.txt").read_text(), "keep")
+        merged = lecture.read_history(self.root)
+        self.assertEqual(merged.frames, 4 * engine.RATE)
+        self.assertEqual(merged.events[1][2], self.root / "Working/Slides/0001_00-00-01.jpg")
+        self.assertTrue((self.root / "Video/Lecture.mp4").is_file())
+        self.assertEqual(lecture.read_history(part.parent / "Before").events[1][1], "slide")
+
+    def test_legacy_archive_failure_restores_original(self):
+        self.make_legacy()
+        history = lecture.read_history(self.root)
+        self.addCleanup(history.unlock)
+        part = history.start_part()
+        make_clip(part, "[00:00:00] Next.")
+        with (self.root / "Wyklad.docx").open("rb"), self.assertRaises(PermissionError):
+            lecture.merge(history, part, history.events, [])
+        self.assertEqual(lecture.read_history(self.root).events, history.events)
+        self.assertFalse((self.root / "Transcript.txt").exists())
+        self.assertFalse((self.root / "Working/Recording.wav").exists())
+        self.assertTrue((self.root / "Pokaz.mp4").is_file())
+
     def test_rollback(self):
         self.root.mkdir()
         result = self.root / "stage"
-        result.mkdir()
+        (result / "Working").mkdir(parents=True)
+        (self.root / "Working").mkdir()
         for f in (lecture.TEXT,lecture.DOC):
             (self.root/f).write_text("original")
             (result/f).write_text("new")

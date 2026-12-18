@@ -9,15 +9,17 @@ import imageio_ffmpeg
 from PIL import ImageOps
 
 from engine import launch
+import layout
 
 FPS = 8
 
 
 class ScreenVideo:
     def __init__(self, dest):
-        self.temp = dest / "Ekran.mkv"
-        self.audio = dest / "Nagranie.wav"
-        self.output = dest / "Pokaz.mp4"
+        self.temp = dest / layout.SCREEN
+        self.audio = dest / layout.AUDIO
+        self.output = dest / layout.VIDEO
+        self.temp.parent.mkdir(exist_ok=True)
         self.frames = queue.Queue(maxsize=6)
         self.error = None
         self.skipped = 0
@@ -76,6 +78,7 @@ class ScreenVideo:
         self.thread.join()
         if self.error:
             raise RuntimeError(self.error)
+        self.output.parent.mkdir(exist_ok=True)
         subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error",
                         "-i", str(self.temp), "-i", str(self.audio),
                         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",

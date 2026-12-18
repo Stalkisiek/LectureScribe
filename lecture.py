@@ -19,13 +19,8 @@ from engine import RATE, stamp
 import materials
 from sentences import records, grouped
 from screen_video import FPS
-
-AUDIO = "Nagranie.wav"
-TEXT = "Transkrypcja.txt"
-MARKS = "Znaczniki.txt"
-VIDEO = "Pokaz.mp4"
-DOC = "Wyklad.docx"
-META = "Wyklad.json"
+from layout import (AUDIO, DOC, LEGACY, LOCK, MARKS, META, OUTPUTS, PARTS, SLIDES,
+                    TEXT, VIDEO, WORKING, existing, is_legacy)
 
 
 def ensure_closed(path):
@@ -51,9 +46,8 @@ def audio_frames(path):
 
 
 def fingerprint(root):
-    return tuple((f.name, f.stat().st_size, f.stat().st_mtime_ns) for name in
-                 (AUDIO, TEXT, MARKS, VIDEO, DOC, META, "Do notatek.md")
-                 if (f := root / name).is_file())
+    return tuple((f.relative_to(root), f.stat().st_size, f.stat().st_mtime_ns)
+                 for name in OUTPUTS if (f := existing(root, name)).is_file())
 
 
 @dataclass
@@ -69,7 +63,8 @@ class History:
 
     def start_part(self):
         import msvcrt
-        lock = (self.root / ".studia.lock").open("a+b")
+        (self.root / WORKING).mkdir(exist_ok=True)
+        lock = (self.root / LOCK).open("a+b")
         try:
             lock.seek(0)
             try:
@@ -77,11 +72,13 @@ class History:
             except OSError as exc:
                 raise ValueError("Ten wykład jest już kontynuowany w innym oknie.") from exc
             self.check()
-            parts = self.root / "Czesci"
+            if is_legacy(self.root) and (self.root / LEGACY[LOCK]).exists():
+                ensure_closed(self.root / LEGACY[LOCK])
+            parts = self.root / PARTS
             parts.mkdir(exist_ok=True)
             directory = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y-%m-%d_%H-%M-%S_"), dir=parts))
-            part = directory / "Dogrywka"
-            part.mkdir()
+            part = directory / "Continuation"
+            (part / WORKING).mkdir(parents=True)
             self.lock = lock
             return part
         except Exception:
@@ -100,22 +97,25 @@ class History:
 
 def read_history(root):
     root = Path(root)
-    if not (root / AUDIO).is_file() or not (root / TEXT).is_file():
-        raise ValueError("Wybierz podfolder z plikami Nagranie.wav i Transkrypcja.txt.")
-    for name in (AUDIO, TEXT, VIDEO):
-        if (root / name).exists():
-            ensure_closed(root / name)
-    if not (root / DOC).is_file():
+    audio, text, video, doc, meta_file, marks, slides = (
+        existing(root, name) for name in (AUDIO, TEXT, VIDEO, DOC, META, MARKS, SLIDES))
+    if not audio.is_file() or not text.is_file():
+        raise ValueError("Wybierz folder wykładu z transkrypcją i nagraniem.")
+    for path in (audio, text, video):
+        if path.exists():
+            ensure_closed(path)
+    if not doc.is_file():
         raise ValueError("Brak końcowego dokumentu Word. Zaczekaj na zakończenie zapisu.")
     signature = fingerprint(root)
-    frames = audio_frames(root / AUDIO)
-    meta = json.loads((root / META).read_text(encoding="utf-8")) if (root / META).is_file() else {}
-    lines = list(records(root / TEXT))
+    frames = audio_frames(audio)
+    meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.is_file() else {}
+    lines = list(records(text))
     if not meta.get("sentences"):
         lines = list(grouped(lines))
     events = [(t, "line", text) for t, text in lines]
-    for t, item in records(root / MARKS):
-        if re.fullmatch(r"Slajdy/\d+_\d+-\d+-\d+\.jpg", item) and (root / item).is_file():
+    slide_path = re.escape(slides.relative_to(root).as_posix()) + r"/\d+_\d+-\d+-\d+\.jpg"
+    for t, item in records(marks):
+        if re.fullmatch(slide_path, item) and (root / item).is_file():
             events.append((t, "slide", root / item))
         else:
             events.append((t, "mark", item))
@@ -144,7 +144,7 @@ def ffmpeg(*args):
 
 
 def join_video(folders, result):
-    clips = [folder / VIDEO for folder in folders]
+    clips = [existing(folder, VIDEO) for folder in folders]
     shapes = []
     for path in clips:
         if path.is_file():
@@ -155,10 +155,11 @@ def join_video(folders, result):
             shapes.append(None)
     if not any(shapes):
         return
+    (result / VIDEO).parent.mkdir()
     width, height = next(item for item in shapes if item)
     manifest = []
     for i, (path, shape) in enumerate(zip(clips, shapes)):
-        seconds = audio_frames(folders[i] / AUDIO) / RATE
+        seconds = audio_frames(existing(folders[i], AUDIO)) / RATE
         # Concat needs equal time bases and stream layouts. Removing AAC before
         # concatenation also avoids its encoder delay shifting the video clock.
         normalized = result / f"part{i}.mp4"
@@ -183,17 +184,22 @@ def join_video(folders, result):
 
 
 def publish(root, result, backup, slides):
-    """Keep the original files in Przed. Roll back already installed files on failure."""
+    """Publish completed outputs together, restoring the previous layout on failure."""
     backup.mkdir()
-    files = [Path(name) for name in (DOC, TEXT, AUDIO, VIDEO, MARKS, META, "Do notatek.md")
-             if (result / name).exists()]
+    legacy = is_legacy(root)
+    files = [Path(name) for name in OUTPUTS if (result / name).is_file()]
     for rel in files:
+        (root / rel).parent.mkdir(exist_ok=True)
         if (root / rel).exists():
+            if legacy:
+                raise FileExistsError(root / rel)
+            (backup / rel).parent.mkdir(exist_ok=True)
             shutil.copy2(root / rel, backup / rel)
     installed = []
+    archived = []
     try:
         for slide in slides:
-            target = root / "Slajdy" / slide.name
+            target = root / SLIDES / slide.name
             target.parent.mkdir(exist_ok=True)
             with slide.open("rb") as src, target.open("xb") as dst:
                 installed.append(target.relative_to(root))
@@ -201,7 +207,15 @@ def publish(root, result, backup, slides):
         for rel in files:
             os.replace(result / rel, root / rel)
             installed.append(rel)
+        if legacy:
+            # Keep the entire old set, including its original slide references.
+            for name in LEGACY.values():
+                if (root / name).exists():
+                    (root / name).rename(backup / name)
+                    archived.append(name)
     except Exception:
+        for name in reversed(archived):
+            (backup / name).rename(root / name)
         for rel in reversed(installed):
             if (backup / rel).is_file():
                 shutil.copy2(backup / rel, root / rel)
@@ -216,14 +230,15 @@ def merge(history, part, events, issues):
     slides = []
     with tempfile.TemporaryDirectory(dir=part.parent) as temp:
         result = Path(temp)
-        join_audio([root / AUDIO, part / AUDIO], result / AUDIO)
+        (result / WORKING).mkdir()
+        join_audio([existing(root, AUDIO), part / AUDIO], result / AUDIO)
         join_video([root, part], result)
         lines, marks = [], []
         for t, kind, value in sorted(events,key=lambda item:item[0]):
             if kind == "slide":
-                if value.parent == part / "Slajdy":
+                if value.parent != root / SLIDES:
                     slides.append(value)
-                value = "Slajdy/" + value.name
+                value = f"{SLIDES}/{value.name}"
             (lines if kind == "line" else marks).append(f"[{stamp(t)}] {value}\n")
         (result / TEXT).write_text("".join(lines), encoding="utf-8-sig")
         (result / MARKS).write_text("".join(marks), encoding="utf-8")
@@ -231,4 +246,4 @@ def merge(history, part, events, issues):
         materials.export(result, history.subject, history.title, events, duration, issues,
                          date=datetime.fromtimestamp(root.stat().st_ctime).date())
         history.check()
-        publish(root, result, part.parent / "Przed", slides)
+        publish(root, result, part.parent / "Before", slides)

@@ -2,6 +2,10 @@
 .venv/
 models/
 Wyklady/
+Lectures/
+Working/
+Video/
+Transcript.txt
 __pycache__/
 *.log
 *.lnk

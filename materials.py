@@ -2,6 +2,7 @@ from datetime import datetime
 import json
 import numpy as np
 from engine import stamp
+import layout
 
 
 class SlideDetector:
@@ -23,7 +24,8 @@ class SlideDetector:
 
 
 def append_event(dest, seconds, label):
-    with (dest / "Znaczniki.txt").open("a", encoding="utf-8") as file:
+    (dest / layout.WORKING).mkdir(exist_ok=True)
+    with (dest / layout.MARKS).open("a", encoding="utf-8") as file:
         file.write(f"[{stamp(seconds)}] {label}\n")
 
 
@@ -67,8 +69,8 @@ def export(dest, subject, title, events, duration, issues, date=None):
     run.bold, run.font.size = True, Pt(24)
     date = date or datetime.fromtimestamp(dest.stat().st_ctime).date()
     label(doc.add_paragraph(), f"{date}     •     {stamp(duration)}     •     {subject}")
-    if (dest / "Pokaz.mp4").exists():
-        doc.add_paragraph("Film Pokaz.mp4 zawiera przebieg demonstracji z dźwiękiem. "
+    if (dest / layout.VIDEO).exists():
+        doc.add_paragraph(f"Film {layout.VIDEO} zawiera przebieg demonstracji z dźwiękiem. "
                           "Czasy obok wypowiedzi i kadrów wskazują momenty w filmie.")
     for issue in issues:
         doc.add_paragraph(issue)
@@ -103,16 +105,17 @@ def export(dest, subject, title, events, duration, issues, date=None):
             previous = t
         else:
             p.add_run(" " + value)
-    doc.save(str(dest / "Wyklad.docx"))
-    (dest / "Wyklad.json").write_text(json.dumps(dict(subject=subject, title=title, issues=issues,
+    (dest / layout.WORKING).mkdir(exist_ok=True)
+    doc.save(str(dest / layout.DOC))
+    (dest / layout.META).write_text(json.dumps(dict(subject=subject, title=title, issues=issues,
                                                        sentences=True), ensure_ascii=False), encoding="utf-8")
-    (dest / "Do notatek.md").write_text(
+    (dest / layout.PROMPT).write_text(
         f"# {subject} — {title}\n\n"
-        "Na podstawie Transkrypcja.txt, dostępnych znaczników i obrazów z folderu Slajdy "
+        f"Na podstawie {layout.TEXT}, dostępnych znaczników z {layout.MARKS} i obrazów z folderu {layout.SLIDES} "
         "opracuj szczegółowe notatki akademickie po polsku w nowym pliku Word. "
         "Zachowaj definicje, wzory wraz z oznaczeniami, przykłady, tok rozumowania i uwagi "
         "prowadzącego o egzaminie. Połącz treść slajdów z komentarzem wykładowcy. "
-        "Jeżeli istnieje Pokaz.mp4, przeanalizuj również demonstracje, także w trakcie ciszy, "
+        f"Jeżeli istnieje {layout.VIDEO}, przeanalizuj również demonstracje, także w trakcie ciszy, "
         "i opisz widoczne czynności krok po kroku, podając czasy w filmie. "
         "Wskaż niepewne fragmenty ze znacznikiem czasu. Nie dopowiadaj brakującej treści. "
         "Na końcu dodaj pytania powtórkowe z odpowiedziami.\n\n"
