@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import wave
+from zipfile import ZipFile
 
 import av
 import imageio_ffmpeg
@@ -19,8 +20,8 @@ from engine import RATE, stamp
 import materials
 from sentences import records, grouped
 from screen_video import FPS
-from layout import (AUDIO, DOC, LEGACY, LOCK, MARKS, META, OUTPUTS, PARTS, SLIDES,
-                    TEXT, VIDEO, WORKING, existing, is_legacy)
+from layout import (AUDIO, DOC, LEGACY, LOCK, MARKS, META, OLD_PARTS, OUTPUTS, PROMPT, SCREEN,
+                    SLIDES, TEXT, VIDEO, WORKING, existing, is_legacy)
 
 
 def ensure_closed(path):
@@ -59,7 +60,16 @@ class History:
     events: list
     signature: tuple
     issues: list
+    metadata: dict
     lock: object = None
+    pending: Path = None
+
+    @property
+    def next_reset(self):
+        return 1 + sum(kind == "reset" for _, kind, _ in self.events)
+
+    def reset_event(self):
+        return self.frames / RATE, "reset", f"-after reset #{self.next_reset}-"
 
     def start_part(self):
         import msvcrt
@@ -74,13 +84,10 @@ class History:
             self.check()
             if is_legacy(self.root) and (self.root / LEGACY[LOCK]).exists():
                 ensure_closed(self.root / LEGACY[LOCK])
-            parts = self.root / PARTS
-            parts.mkdir(exist_ok=True)
-            directory = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y-%m-%d_%H-%M-%S_"), dir=parts))
-            part = directory / "Continuation"
-            (part / WORKING).mkdir(parents=True)
+            self.pending = Path(tempfile.mkdtemp(prefix=".resume-", dir=self.root / WORKING))
+            (self.pending / WORKING).mkdir()
             self.lock = lock
-            return part
+            return self.pending
         except Exception:
             lock.close()
             raise
@@ -93,6 +100,29 @@ class History:
         if self.lock:
             self.lock.close()
             self.lock = None
+        if self.pending and not any(p.is_file() for p in self.pending.rglob("*")):
+            shutil.rmtree(self.pending, ignore_errors=True)
+
+
+def previous_resets(root, frames):
+    """Only trust completed old merges whose WAV durations match the current timeline."""
+    parts = existing(root, OLD_PARTS)
+    offsets = []
+    if parts.is_dir():
+        for directory in sorted(parts.iterdir(), reverse=True):
+            for before, after in (("Before", "Continuation"), ("Przed", "Dogrywka")):
+                first = existing(directory / before, AUDIO)
+                second = existing(directory / after, AUDIO)
+                if first.is_file() and second.is_file():
+                    try:
+                        start, length = audio_frames(first), audio_frames(second)
+                    except (OSError, EOFError, ValueError, wave.Error):
+                        continue
+                    if start + length == frames:
+                        offsets.append(start / RATE)
+                        frames = start
+                        break
+    return offsets[::-1]
 
 
 def read_history(root):
@@ -112,16 +142,24 @@ def read_history(root):
     lines = list(records(text))
     if not meta.get("sentences"):
         lines = list(grouped(lines))
-    events = [(t, "line", text) for t, text in lines]
+    events = [(t, "reset" if re.fullmatch(r"-after reset #\d+-", text) else "line", text)
+              for t, text in lines]
+    if not any(kind == "reset" for _, kind, _ in events):
+        for number, offset in enumerate(previous_resets(root, frames), 1):
+            # Old files stored integer seconds, including the first word after a restart.
+            index = next((i for i, row in enumerate(events) if row[0] >= int(offset)), len(events))
+            events.insert(index, (int(offset), "reset", f"-after reset #{number}-"))
     slide_path = re.escape(slides.relative_to(root).as_posix()) + r"/\d+_\d+-\d+-\d+\.jpg"
     for t, item in records(marks):
+        if re.fullmatch(r"-after reset #\d+-", item):
+            continue  # The same boundary is already in the transcript.
         if re.fullmatch(slide_path, item) and (root / item).is_file():
             events.append((t, "slide", root / item))
         else:
             events.append((t, "mark", item))
     events.sort(key=lambda event: event[0])
     return History(root, frames, meta.get("subject", root.parent.name), meta.get("title", root.name),
-                   events, signature, meta.get("issues", []))
+                   events, signature, meta.get("issues", []), meta)
 
 
 def join_audio(files, output):
@@ -183,67 +221,158 @@ def join_video(folders, result):
            "-b:a", "80k", "-movflags", "+faststart", result / VIDEO)
 
 
-def publish(root, result, backup, slides):
-    """Publish completed outputs together, restoring the previous layout on failure."""
+def numbered(root, relative, number):
+    """Choose a free filename without overwriting an earlier recovery."""
+    path = Path(relative)
+    while True:
+        candidate = path.with_name(f"{path.stem} #{number}{path.suffix}")
+        if not (root / candidate).exists():
+            return candidate
+        number += 1
+
+
+def publish(root, result, backup, slides, extras=(), upgrade=False):
+    """Move staged files into place and reverse every move if the save fails."""
     backup.mkdir()
     legacy = is_legacy(root)
+    old_slides = existing(root, SLIDES)
     files = [Path(name) for name in OUTPUTS if (result / name).is_file()]
-    for rel in files:
-        (root / rel).parent.mkdir(exist_ok=True)
-        if (root / rel).exists():
-            if legacy:
-                raise FileExistsError(root / rel)
-            (backup / rel).parent.mkdir(exist_ok=True)
-            shutil.copy2(root / rel, backup / rel)
-    installed = []
-    archived = []
+    moves = []
+
+    def move(src, dst):
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists():
+            raise FileExistsError(dst)
+        src.rename(dst)
+        moves.append((src, dst))
+
     try:
+        if old_slides != root / SLIDES and old_slides.is_dir():
+            move(old_slides, root / SLIDES)
         for slide in slides:
-            target = root / SLIDES / slide.name
-            target.parent.mkdir(exist_ok=True)
-            with slide.open("rb") as src, target.open("xb") as dst:
-                installed.append(target.relative_to(root))
-                shutil.copyfileobj(src, dst)
+            move(slide, root / SLIDES / slide.name)
+        for src, relative in extras:
+            move(src, root / relative)
         for rel in files:
-            os.replace(result / rel, root / rel)
-            installed.append(rel)
+            dest = root / rel
+            dest.parent.mkdir(exist_ok=True)
+            if dest.exists():
+                if legacy:
+                    raise FileExistsError(dest)
+                move(dest, backup / rel)
+            os.replace(result / rel, dest)
+            moves.append((result / rel, dest))
         if legacy:
-            # Keep the entire old set, including its original slide references.
-            for name in LEGACY.values():
-                if (root / name).exists():
-                    (root / name).rename(backup / name)
-                    archived.append(name)
+            for name in (*OUTPUTS, LOCK):
+                old = root / LEGACY[name]
+                if old.is_file():
+                    move(old, backup / old.name)
+            if (root / LEGACY[SCREEN]).is_file():
+                move(root / LEGACY[SCREEN], root / SCREEN)
+        # Pre-upgrade snapshots may contain original edits and unmerged recordings.
+        old_parts = root / (LEGACY[OLD_PARTS] if legacy else OLD_PARTS)
+        if upgrade or old_parts.is_dir():
+            archive = backup / "History.zip"
+            with ZipFile(archive, "x") as output:
+                for path in old_parts.rglob("*"):
+                    if path.is_file():
+                        output.write(path, path.relative_to(old_parts))
+                for name in (TEXT, DOC, PROMPT, MARKS, META):
+                    path = backup / (LEGACY[name] if legacy else name)
+                    if path.is_file():
+                        output.write(path, path.name)
+            move(archive, root / numbered(root, "Working/History.zip", 1))
+            if old_parts.is_dir():
+                move(old_parts, backup / "history")
     except Exception:
-        for name in reversed(archived):
-            (backup / name).rename(root / name)
-        for rel in reversed(installed):
-            if (backup / rel).is_file():
-                shutil.copy2(backup / rel, root / rel)
-            else:
-                (root / rel).unlink(missing_ok=True)
+        for src, dst in reversed(moves):
+            dst.rename(src)
         raise
+
+
+def write_timeline(result, events, history=None):
+    lines, marks = [], []
+    if history and "resets" in history.metadata:
+        # Preserve free-form edits, including lines with no timestamp.
+        for name, rows in ((TEXT, lines), (MARKS, marks)):
+            path = history.root / name
+            if path.exists():
+                content = path.read_text(encoding="utf-8-sig")
+                rows.append(content + ("\n" if content and not content.endswith("\n") else ""))
+        events = events[len(history.events):]
+    for t, kind, value in sorted(events, key=lambda item: item[0]):
+        if kind == "slide":
+            value = f"{SLIDES}/{value.name}"
+        row = f"[{stamp(t)}] {value}\n"
+        if kind in ("line", "reset"):
+            lines.append(row)
+        if kind != "line":
+            marks.append(row)
+    (result / TEXT).write_text("".join(lines), encoding="utf-8-sig")
+    (result / MARKS).write_text("".join(marks), encoding="utf-8")
+
+
+def recover(history, part):
+    """Keep unmergeable files next to their peers, even if a document is locked."""
+    root = history.root
+    number = history.next_reset + 1
+    for name in (AUDIO, TEXT, MARKS, VIDEO, SCREEN):
+        source = part / name
+        if source.is_file():
+            target = Path({TEXT: "Working/Transcript.txt", SCREEN: "Video/Screen.mkv"}.get(name, name))
+            destination = root / numbered(root, target, number)
+            destination.parent.mkdir(exist_ok=True)
+            source.rename(destination)
+    for slide in (part / SLIDES).glob("*.jpg"):
+        target = root / SLIDES / slide.name
+        target.parent.mkdir(exist_ok=True)
+        if target.exists():
+            target = root / numbered(root, SLIDES + "/" + slide.name, number)
+        slide.rename(target)
 
 
 def merge(history, part, events, issues):
     history.check()
     root = history.root
-    slides = []
-    with tempfile.TemporaryDirectory(dir=part.parent) as temp:
+    reset = history.reset_event()
+    boundary = len(history.events)
+    events = list(events)
+    if events[boundary:boundary+1] != [reset]:
+        events.insert(boundary, reset)
+    number = history.next_reset + 1
+    slides = [value for _, kind, value in events if kind == "slide" and value.parent == part / SLIDES]
+    extras = []
+    with tempfile.TemporaryDirectory(dir=part, ignore_cleanup_errors=True) as temp:
         result = Path(temp)
         (result / WORKING).mkdir()
         join_audio([existing(root, AUDIO), part / AUDIO], result / AUDIO)
-        join_video([root, part], result)
-        lines, marks = [], []
-        for t, kind, value in sorted(events,key=lambda item:item[0]):
-            if kind == "slide":
-                if value.parent != root / SLIDES:
-                    slides.append(value)
-                value = f"{SLIDES}/{value.name}"
-            (lines if kind == "line" else marks).append(f"[{stamp(t)}] {value}\n")
-        (result / TEXT).write_text("".join(lines), encoding="utf-8-sig")
-        (result / MARKS).write_text("".join(marks), encoding="utf-8")
+        try:
+            if any((root / "Video").glob("Lecture #*.mp4")):
+                # The main video no longer spans the whole audio timeline.
+                if (part / VIDEO).is_file():
+                    raise ValueError("Video timeline already split")
+            else:
+                join_video([root, part], result)
+        except (OSError, ValueError, IndexError, subprocess.CalledProcessError):
+            (result / VIDEO).unlink(missing_ok=True)
+            if (part / VIDEO).is_file():
+                target = numbered(root, VIDEO, number)
+                extras.append((part / VIDEO, target))
+                issues.append(f"Video saved separately in {target.as_posix()}.")
+            else:
+                issues.append("The video does not cover the full recording.")
+            if is_legacy(root) and existing(root, VIDEO).is_file():
+                (result / VIDEO).parent.mkdir(exist_ok=True)
+                shutil.copy2(existing(root, VIDEO), result / VIDEO)
+        if (part / SCREEN).is_file():
+            extras.append((part / SCREEN, numbered(root, "Video/Screen.mkv", number)))
+        write_timeline(result, events, history)
         duration = audio_frames(result / AUDIO) / RATE
         materials.export(result, history.subject, history.title, events, duration, issues,
-                         date=datetime.fromtimestamp(root.stat().st_ctime).date())
+                         date=datetime.fromtimestamp(root.stat().st_ctime).date(), history=history)
         history.check()
-        publish(root, result, part.parent / "Before", slides)
+        backup = part / ".rollback"
+        publish(root, result, backup, slides, extras, upgrade="resets" not in history.metadata)
+        shutil.rmtree(backup, ignore_errors=True)
+    if part == history.pending:
+        shutil.rmtree(part, ignore_errors=True)

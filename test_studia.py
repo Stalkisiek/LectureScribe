@@ -236,13 +236,13 @@ class Tests(unittest.TestCase):
             self.assertTrue(w.word.isEnabled())
             self.assertEqual(w.slides,1)
             self.assertFalse(w.issues)
-            self.assertEqual({p.name for p in w.dest.iterdir()}, {"Working", "Video", "Transcript.txt"})
+            self.assertEqual({p.name for p in w.dest.iterdir()}, {"Working", "Video", "Slides", "Transcript.txt"})
             self.assertTrue((w.dest / "Working/Markers.txt").is_file())
-            self.assertEqual(len(list(w.dest.glob("Working/Slides/*.jpg"))), 1)
+            self.assertEqual(len(list(w.dest.glob("Slides/*.jpg"))), 1)
             with patch.object(s.QApplication, "clipboard") as clipboard:
                 w.copy_request()
                 prompt = clipboard.return_value.setText.call_args.args[0]
-            for item in ("Transcript.txt", "Working/Slides", "Video/Lecture.mp4"):
+            for item in ("Transcript.txt", "Slides", "Video/Lecture.mp4"):
                 self.assertIn(item, prompt)
             with av.open(str(w.dest/'Video/Lecture.mp4')) as movie:
                 self.assertAlmostEqual(movie.duration/1e6,15.5,delta=.5)

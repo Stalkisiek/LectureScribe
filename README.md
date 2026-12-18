@@ -21,13 +21,13 @@ Po kliknięciu **Stop recording** obok **New recording** pojawia się **Resume l
 3. Wybierz ponownie źródło dźwięku i okno aplikacji. Sprawdź podgląd i kliknij **Resume recording**. **Resume** obok miniatury dotyczy tylko podglądu obrazu.
 4. Zamknij poprzedni dokument Word i odtwarzacz nagrania przed połączeniem plików. Kliknij **Stop recording** i poczekaj na zakończenie zapisu.
 
-Nowy fragment zaczyna się w chwili zakończenia poprzedniego, bez czasu przerwy. Części bez obrazu mają w filmie czarne tło. W `Working/Parts` każda kontynuacja ma osobny folder z kopią wcześniejszych plików w `Before` i nowym fragmentem w `Continuation`. Po udanym połączeniu starszego wykładu aplikacja zapisuje wynik w nowym układzie, a poprzednie materiały zachowuje w `Before` pod oryginalnymi nazwami.
+Nowy fragment zaczyna się w chwili zakończenia poprzedniego, bez czasu przerwy. Transkrypcja, znaczniki i dokument Word pokazują w tym miejscu `-after reset #1-`, a przy kolejnym wznowieniu `-after reset #2-` itd. Aplikacja łączy dźwięk i film. Części bez obrazu mają w filmie czarne tło. Kadry zachowują ciągłą numerację w `Slides`.
 
-Zostaw miejsce na dysku na kopie i pliki tymczasowe. Przy kontynuacji aplikacja generuje dokument Word od nowa, więc własne zmiany w poprzednim dokumencie pozostaną w kopii. Program blokuje dołączanie do pliku, który jest jeszcze nagrywany.
+Podczas łączenia potrzebne jest wolne miejsce na pliki tymczasowe. Po udanym zapisie aplikacja usuwa je. Jeśli nie da się połączyć filmu, znajdziesz go np. w `Video/Lecture #2.mp4`. Jeśli nie uda się zapisać całego wykładu, aplikacja zachowa nowe pliki z numerami w `Working`, `Video` i `Slides`. Przy pierwszej kontynuacji wykładu ze starszej wersji aplikacja zachowa wcześniejsze dokumenty i zawartość dawnych folderów `Czesci` lub `Working/Parts` w archiwum ZIP w `Working`.
 
 ## Teams i automatyczne wyjście
 
-Wybierz okno trwającego spotkania w aplikacji Teams dla Windows w **App window**. Zaznacz **Teams • Auto-leave** i ustaw minimalny czas ciszy od 1 do 10 minut. Domyślnie są to dwie minuty. Opcja jest wyłączona przy każdym nowym nagraniu. Działa tylko dla konkretnego wybranego okna aplikacji Teams.
+Wybierz okno trwającego spotkania w aplikacji Teams dla Windows w **App window**. Zaznacz **Teams • Auto-leave** i wybierz minimalny czas ciszy — 20 sekund albo 1, 2, 3, 5 lub 10 minut. Domyślnie są to dwie minuty. Opcja jest wyłączona przy każdym nowym nagraniu. Działa tylko dla konkretnego wybranego okna aplikacji Teams.
 
 Program szuka w rozpoznanej mowie wyraźnego zakończenia, np. „kończymy dzisiejszy wykład” albo „dziękuję bardzo, do widzenia”. Sama cisza, pytanie o zakończenie lub zapowiedź przerwy nie powinny uruchamiać wyjścia. Kolejne wypowiedzi mogą anulować odliczanie. Dźwięki z innych aplikacji mogą opóźniać wyjście. Odznacz opcję, aby anulować. Po odliczaniu program szuka przycisku **Leave** w wybranym oknie, a po wykryciu wyjścia zatrzymuje nagranie i zapisuje wykład. W razie braku potwierdzenia kontynuuje nagrywanie i pokazuje ostrzeżenie.
 
@@ -74,7 +74,8 @@ Aplikacja zapisuje wykład w wybranym folderze przedmiotu. Domyślna biblioteka 
 
 - `Transcript.txt` jest jedynym plikiem zapisywanym bezpośrednio w folderze wykładu. Zawiera transkrypcję ze znacznikami czasu.
 - `Video/Lecture.mp4` zawiera film z dźwiękiem. Folder `Video` powstaje tylko przy zapisie filmu.
-- `Working` zawiera nagranie `Recording.wav`, dokument Word z kadrami `Lecture.docx`, metadane `Lecture.json` i polecenie `Notes.md`. Zależnie od trybu pojawią się też znaczniki `Markers.txt`, kadry w `Slides` oraz fragmenty i kopie w `Parts`.
+- `Slides` zawiera kolejne kadry wykładu, jeżeli zostały zapisane.
+- `Working` zawiera nagranie `Recording.wav`, dokument Word z kadrami `Lecture.docx`, metadane `Lecture.json` i polecenie `Notes.md`. Zależnie od trybu pojawią się też znaczniki `Markers.txt`.
 
 Zachowaj folder `Working`, żeby móc wznowić wykład. Aby uzyskać opracowane notatki, kliknij **Kopiuj polecenie do notatek** i wklej je do rozmowy w T3 Code na tym komputerze. Dopiero wtedy zlecasz dodatkową analizę materiałów. Możesz wcześniej przejrzeć polecenie w pliku `Working/Notes.md`.
 

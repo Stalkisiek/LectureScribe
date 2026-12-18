@@ -98,7 +98,15 @@ class Tests(unittest.TestCase):
             w.save()
             self.assertEqual(lecture.read_history(self.root).frames, 6 * engine.RATE)
             self.assertEqual({p.name for p in self.root.iterdir()}, {"Transcript.txt", "Working"})
-            self.assertEqual(len(list(self.root.glob("Working/Parts/*/Continuation"))), 2)
+            self.assertFalse((self.root / "Working/Parts").exists())
+            self.assertFalse(list(self.root.glob("Working/.resume-*")))
+            lines = (self.root / lecture.TEXT).read_text(encoding="utf-8-sig").splitlines()
+            self.assertEqual(lines, ["[00:00:00] First.", "[00:00:02] -after reset #1-",
+                                     "[00:00:02] Second.", "[00:00:04] -after reset #2-",
+                                     "[00:00:04] Third."])
+            self.assertEqual((self.root / lecture.MARKS).read_text().splitlines(), lines[1::2])
+            doc = Document(self.root / lecture.DOC)
+            self.assertEqual(sum("after reset" in p.text for p in doc.paragraphs), 2)
             w.start.click()
             self.assertNotEqual(w.dest, self.root)
             self.assertEqual(w.offset, 0)
@@ -163,7 +171,7 @@ class Tests(unittest.TestCase):
         part = history.start_part()
         try:
             make_clip(part,"[00:00:00] Druga część.",(400,200))
-            slides = part / "Working/Slides"
+            slides = part / "Slides"
             slides.mkdir()
             image = slides/"0001_00-00-03.jpg"
             Image.new("RGB",(200,100),"green").save(image)
@@ -176,7 +184,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(merged.events[-2],(2,"line","Druga część."))
         self.assertTrue(merged.events[-1][2].is_file())
         self.assertEqual(len(Document(self.root/lecture.DOC).inline_shapes),1)
-        self.assertEqual(lecture.audio_frames(part.parent/"Before"/lecture.AUDIO),2*engine.RATE)
+        self.assertFalse(part.exists())
         with av.open(str(self.root/lecture.VIDEO)) as container:
             self.assertAlmostEqual(container.duration/1e6,4,delta=.1)
             self.assertGreater(max(f.time for f in container.decode(video=0)),3.7)
@@ -215,13 +223,13 @@ class Tests(unittest.TestCase):
         make_clip(part, "[00:00:00] Next.")
         lecture.merge(history, part, history.events + [(2, "line", "Next.")], [])
         self.assertEqual({p.name for p in self.root.iterdir()},
-                         {"Transcript.txt", "Working", "Video", "personal.txt"})
+                         {"Transcript.txt", "Working", "Video", "Slides", "personal.txt"})
         self.assertEqual((self.root / "personal.txt").read_text(), "keep")
         merged = lecture.read_history(self.root)
         self.assertEqual(merged.frames, 4 * engine.RATE)
-        self.assertEqual(merged.events[1][2], self.root / "Working/Slides/0001_00-00-01.jpg")
+        self.assertEqual(merged.events[1][2], self.root / "Slides/0001_00-00-01.jpg")
         self.assertTrue((self.root / "Video/Lecture.mp4").is_file())
-        self.assertEqual(lecture.read_history(part.parent / "Before").events[1][1], "slide")
+        self.assertFalse(part.exists())
 
     def test_legacy_archive_failure_restores_original(self):
         self.make_legacy()
@@ -235,6 +243,94 @@ class Tests(unittest.TestCase):
         self.assertFalse((self.root / "Transcript.txt").exists())
         self.assertFalse((self.root / "Working/Recording.wav").exists())
         self.assertTrue((self.root / "Pokaz.mp4").is_file())
+
+    def test_append_preserves_edits_and_silent_reset(self):
+        make_clip(self.root, "[00:00:00] Start.\nExtra text\n")
+        materials.export(self.root, "Test", "Lecture", [(0, "line", "Start.")], 2, [])
+        doc = Document(self.root / lecture.DOC)
+        doc.add_paragraph("My notes")
+        doc.save(self.root / lecture.DOC)
+        history = lecture.read_history(self.root)
+        self.addCleanup(history.unlock)
+        part = history.start_part()
+        make_clip(part, "")
+        lecture.merge(history, part, history.events, [])
+        self.assertIn("Extra text\n[00:00:02] -after reset #1-", (self.root / lecture.TEXT).read_text())
+        doc = Document(self.root / lecture.DOC)
+        self.assertIn("My notes", [p.text for p in doc.paragraphs])
+        self.assertIn("00:00:04", doc.paragraphs[1].text)
+        self.assertEqual(lecture.read_history(self.root).next_reset, 2)
+
+    def test_old_boundary_from_previous_wav_lengths(self):
+        make_clip(self.root, "[00:00:00] First.\n[00:00:02] Second.")
+        Document().save(self.root / lecture.DOC)
+        old = self.root / "Working/Parts/2026"
+        make_clip(old / "Before", "Start.")
+        make_clip(old / "Continuation", "Stop.")
+        lecture.join_audio([old / "Before" / lecture.AUDIO, old / "Continuation" / lecture.AUDIO],
+                           self.root / lecture.AUDIO)
+        history = lecture.read_history(self.root)
+        self.assertEqual(history.events[1], (2, "reset", "-after reset #1-"))
+        self.addCleanup(history.unlock)
+        part = history.start_part()
+        make_clip(part, "")
+        lecture.merge(history, part, history.events, [])
+        self.assertFalse(old.exists())
+        self.assertTrue((self.root / "Working/History #1.zip").exists())
+        self.assertEqual(lecture.read_history(self.root).next_reset, 3)
+
+    def test_video_fallback_keeps_the_rest_merged(self):
+        make_clip(self.root, "[00:00:00] First.", (320,180))
+        Document().save(self.root / lecture.DOC)
+        original = (self.root / lecture.VIDEO).read_bytes()
+        for number in (2, 3):
+            history = lecture.read_history(self.root)
+            part = history.start_part()
+            try:
+                make_clip(part, "[00:00:00] Next.", (320,180))
+                video = (part / lecture.VIDEO).read_bytes()
+                with patch.object(lecture, "join_video", side_effect=ValueError("test")):
+                    lecture.merge(history, part, history.events + [(history.frames/engine.RATE, "line", "Next.")], [])
+                self.assertEqual((self.root / f"Video/Lecture #{number}.mp4").read_bytes(), video)
+                self.assertEqual((self.root / lecture.VIDEO).read_bytes(), original)
+                self.assertFalse(part.exists())
+            finally:
+                history.unlock()
+        self.assertEqual(lecture.read_history(self.root).frames, 6 * engine.RATE)
+
+    def test_upgrade_working_slides(self):
+        make_clip(self.root, "[00:00:00] First.")
+        Document().save(self.root / lecture.DOC)
+        slides = self.root / "Working/Slides"
+        slides.mkdir()
+        image = slides / "0001_00-00-00.jpg"
+        Image.new("RGB", (200,100), "green").save(image)
+        (self.root / lecture.MARKS).write_text("[00:00:00] Working/Slides/" + image.name)
+        history = lecture.read_history(self.root)
+        self.addCleanup(history.unlock)
+        part = history.start_part()
+        make_clip(part, "[00:00:00] Next.")
+        lecture.merge(history, part, history.events + [(2, "line", "Next.")], [])
+        self.assertTrue((self.root / "Slides" / image.name).is_file())
+        self.assertFalse(slides.exists())
+        self.assertEqual(lecture.read_history(self.root).events[1][1], "slide")
+
+    def test_recover_numbered_files_after_blocked_save(self):
+        make_clip(self.root, "[00:00:00] Start.")
+        Document().save(self.root / lecture.DOC)
+        history = lecture.read_history(self.root)
+        part = history.start_part()
+        try:
+            make_clip(part, "[00:00:00] Next.", (320,180))
+            with (self.root / lecture.DOC).open("rb"), self.assertRaises(PermissionError):
+                lecture.merge(history, part, history.events + [(2, "line", "Next.")], [])
+            lecture.recover(history, part)
+        finally:
+            history.unlock()
+        self.assertEqual(lecture.read_history(self.root).frames, 2 * engine.RATE)
+        for name in ("Working/Recording #2.wav", "Working/Transcript #2.txt", "Video/Lecture #2.mp4"):
+            self.assertTrue((self.root / name).is_file())
+        self.assertFalse(part.exists())
 
     def test_rollback(self):
         self.root.mkdir()
@@ -287,6 +383,8 @@ class Tests(unittest.TestCase):
             self.assertEqual(w.language.currentData(),"pl")
             self.assertFalse(w.auto_leave.isChecked())
             self.assertEqual(w.delay.currentData(),120)
+            w.delay.setCurrentIndex(w.delay.findData(20))
+            self.assertEqual(w.delay.currentData(),20)
             w.source = engine.Capture(self.root / lecture.AUDIO, None, None)
             w.recording = True
             w.auto_leave.setEnabled(True)
@@ -296,10 +394,10 @@ class Tests(unittest.TestCase):
                 w.receive("speech","Zaraz wrócę po przerwie.")
                 w.check_exit()
                 launch.assert_not_called()
-                w.closing.heard("Na dziś kończymy.",100)
+                w.closing.heard("Na dziś kończymy.",181)
                 w.check_exit()
                 launch.assert_not_called()
-                w.closing.armed = 79
+                w.closing.armed = 180
                 w.check_exit()
                 launch.assert_called_once()
                 ticket = w.exit_cancel

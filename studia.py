@@ -234,9 +234,10 @@ class Window(QMainWindow):
         self.auto_leave.setEnabled(False)
         self.auto_leave.toggled.connect(self.reset_exit)
         self.delay = QComboBox()
+        self.delay.addItem("20 s", 20)
         for minutes in (1, 2, 3, 5, 10):
             self.delay.addItem(str(minutes) + " min", minutes * 60)
-        self.delay.setCurrentIndex(1)
+        self.delay.setCurrentIndex(self.delay.findData(120))
         self.delay.setFixedWidth(92)
         self.delay.setEnabled(False)
         left.addLayout(row(self.auto_leave, None, self.delay))
@@ -701,6 +702,8 @@ class Window(QMainWindow):
         for t, kind, value in self.events:
             if kind == "slide":
                 self.slides += 1
+            elif kind == "reset":
+                self.add_line(t, value, True)
             elif kind == "mark":
                 self.add_line(t, "★  " + value, True)
             else:
@@ -798,6 +801,10 @@ class Window(QMainWindow):
                 self.reset_exit()
         elif name in ("started", "imported"):
             if name == "started":
+                if self.history:
+                    reset = self.history.reset_event()
+                    self.events.append(reset)
+                    self.add_line(self.offset, reset[2], True)
                 self.recording = True
                 self.change_button(True)
                 self.start.setEnabled(True)
@@ -862,7 +869,7 @@ class Window(QMainWindow):
             else:
                 self.state.setText(tr("Export error"))
                 if self.history:
-                    self.warn(f"Nie udało się połączyć części. {value} Nowe nagranie jest w {self.part}")
+                    self.warn(f"Nie udało się połączyć części. {value} Nowe nagranie jest w {self.recovery_path}")
                 self.set_idle()
         elif name == "saved":
             resume = self.quick_resume.isChecked()
@@ -964,6 +971,13 @@ class Window(QMainWindow):
             self.bus.event.emit("saved", None)
         except Exception as exc:
             traceback.print_exc()
+            self.recovery_path = self.dest
+            if self.history:
+                try:
+                    lecture.recover(self.history, self.part)
+                except OSError:
+                    traceback.print_exc()
+                    self.recovery_path = self.part
             self.bus.event.emit("export_error", str(exc))
 
     def add_line(self, t, text, marked=False):
@@ -983,7 +997,7 @@ class Window(QMainWindow):
         scroll.setValue(scroll.maximum() if self.follow.isChecked() else old)
 
     def copy_text(self):
-        lines = [(t, s) for t, k, s in self.events if k == "line"]
+        lines = [(t, s) for t, k, s in self.events if k in ("line", "reset")]
         if self.draft:
             lines.append(self.draft)
         QApplication.clipboard().setText("\n".join(f"[{e.stamp(t)}] {s}" for t, s in lines))
