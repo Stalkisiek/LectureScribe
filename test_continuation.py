@@ -44,6 +44,99 @@ class Tests(unittest.TestCase):
             (0,"Chciałbym dojść do wniosku, że np. sprint trwa dwa tygodnie."),
             (4,"Dlaczego?"),(7,"Ostatnie słowo")])
 
+    def test_quick_resume_after_stop(self):
+        import studia as s
+        app = s.QApplication.instance() or s.QApplication([])
+        settings = s.QSettings(str(self.root.parent/"prefs.ini"),s.QSettings.Format.IniFormat)
+        with patch.object(s, "QSettings", return_value=settings), \
+                patch.object(engine, "outputs", return_value=[{"name":"Test"}]), \
+                patch.object(engine, "LIBRARY", self.root.parent), patch.object(engine, "launch"), \
+                patch.object(s.QFileDialog, "getExistingDirectory") as dialog:
+            w = s.Window()
+            w.subject.setCurrentText("Fizyka")
+            w.location.setText(str(self.root.parent))
+            w.title_edit.setText(self.root.name)
+            self.assertTrue(w.quick_resume.isHidden())
+
+            def finish_part(text):
+                w.receive("started", None)
+                make_clip(w.part, f"[00:00:00] {text}\n")
+                w.source.frames = 2 * engine.RATE
+                w.receive("line", (0, text))
+                w.start.click()
+                w.source.closed.set()
+                w.receive("finished", None)
+                self.assertFalse(w.quick_resume.isHidden())
+                self.assertTrue(w.quick_resume.isEnabled())
+                self.assertFalse(w.start.isEnabled())
+
+            w.start.click()
+            finish_part("First.")
+            w.quick_resume.click()
+            self.assertEqual(w.quick_resume.text(), "Cancel resume")
+            w.quick_resume.click()
+            w.save()
+            self.assertFalse(w.busy)
+            self.assertEqual(w.start.text(), "New recording")
+            self.assertEqual(w.quick_resume.text(), "Resume lecture")
+            w.lang_btn.click()
+            self.assertEqual(w.quick_resume.text(), "Wznów wykład")
+            w.lang_btn.click()
+            w.quick_resume.click()
+            self.assertTrue(w.busy)
+            self.assertEqual(w.offset, 2)
+            self.assertEqual(w.dest, self.root)
+            self.assertEqual(w.events, [(0, "line", "First.")])
+            self.assertTrue(w.quick_resume.isHidden())
+            finish_part("Second.")
+            w.quick_resume.click()
+            w.save()  # A queued resume starts only after the combined files are ready.
+            self.assertTrue(w.busy)
+            self.assertEqual(w.offset, 4)
+            self.assertEqual(w.events[-1], (2, "line", "Second."))
+            finish_part("Third.")
+            w.save()
+            self.assertEqual(lecture.read_history(self.root).frames, 6 * engine.RATE)
+            w.start.click()
+            self.assertNotEqual(w.dest, self.root)
+            self.assertEqual(w.offset, 0)
+            self.assertEqual(w.events, [])
+            dialog.assert_not_called()
+            w.receive("capture_error", "Test ended")
+            w.close()
+
+    def test_quick_resume_reconnects_only_after_first_frame(self):
+        import studia as s
+        app = s.QApplication.instance() or s.QApplication([])
+        settings = s.QSettings(str(self.root.parent/"prefs.ini"),s.QSettings.Format.IniFormat)
+        make_clip(self.root, "[00:00:00] Test.")
+        Document().save(self.root / lecture.DOC)
+        with patch.object(s, "QSettings", return_value=settings), \
+                patch.object(engine, "outputs", return_value=[{"name":"Test"}]), \
+                patch.object(s.window_source, "WindowSource") as capture, patch.object(engine, "launch"):
+            w = s.Window()
+            w.dest = w.recent_recording = self.root
+            w.picker.addItem("Window", s.window_source.Target(111,222,"Window"))
+            w.picker.setCurrentIndex(1)
+            w.set_idle()
+            capture.return_value.read.return_value = (None, "Connecting to window…")
+            w.quick_resume.click()
+            self.assertFalse(w.busy)
+            self.assertTrue(w.waiting_for_preview.isActive())
+            w.cancel_pending_start()
+            self.assertTrue(w.quick_resume.isEnabled())
+            self.assertFalse(w.quick_resume.isChecked())
+            w.quick_resume.click()
+            frame = s.QImage(320,180,s.QImage.Format.Format_RGB32)
+            frame.fill(s.QColor("blue"))
+            capture.return_value.read.return_value = (frame, "")
+            w.preview_frame()
+            self.assertTrue(w.busy)
+            self.assertEqual(w.offset, 2)
+            self.assertFalse(w.waiting_for_preview.isActive())
+            w.receive("capture_error","Test ended")
+            w.close()
+
     def test_readonly_and_locked(self):
         make_clip(self.root, "[00:00:00] Test.")
         with (self.root/lecture.AUDIO).open("ab"), self.assertRaisesRegex(ValueError,"zajęty"):

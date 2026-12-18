@@ -111,6 +111,10 @@ class Window(QMainWindow):
         self.source = self.dest = self.window_source = self.video = self.latest = None
         self.preview_status = ""
         self.history = self.part = self.draft = None
+        self.recent_recording = None
+        self.waiting_for_preview = QTimer(self)
+        self.waiting_for_preview.setSingleShot(True)
+        self.waiting_for_preview.timeout.connect(self.cancel_pending_start)
         self.offset = 0
         self.closing = teams_exit.Closing()
         self.exit_cancel = threading.Event()
@@ -234,7 +238,13 @@ class Window(QMainWindow):
         left.addWidget(self.exit_status)
         left.addStretch()
         self.start = button(tr("●   Start recording"), self.toggle, "primary")
-        left.addWidget(self.start)
+        self.quick_resume = button(tr("Resume lecture"), self.resume_recent, "quickResume")
+        self.quick_resume.setCheckable(True)
+        self.quick_resume.hide()
+        actions = row(self.start, self.quick_resume)
+        actions.setStretch(0, 1)
+        actions.setStretch(1, 1)
+        left.addLayout(actions)
         info = label(tr("Local recording  •  Microphone off"))
         info.setAlignment(ALIGN.AlignCenter)
         left.addWidget(info)
@@ -390,6 +400,7 @@ class Window(QMainWindow):
             self.device.addItem(tr("No audio output"), None)
         self.device.setToolTip(self.device.currentText())
         self.start.setEnabled(bool(self.device.currentData()))
+        self.quick_resume.setEnabled(self.start.isEnabled())
 
     def subject_changed(self):
         key = self.subject.currentText().strip()
@@ -468,6 +479,8 @@ class Window(QMainWindow):
             self.image_failed(exc)
 
     def release_window(self):
+        if self.waiting_for_preview.isActive():
+            self.cancel_pending_start()
         self.slide_timer.stop()
         capture, self.window_source = self.window_source, None
         self.latest = None
@@ -515,6 +528,9 @@ class Window(QMainWindow):
                 preview.setPixmap(QPixmap.fromImage(scaled))
             if self.recording:
                 self.capture_slide(frame)
+            elif self.waiting_for_preview.isActive():
+                self.restore_start_controls()
+                self.start_selected()
         except Exception as exc:
             self.image_failed(exc)
 
@@ -525,6 +541,66 @@ class Window(QMainWindow):
             self.start.setText(tr("●   Resume recording"))
         self.start.style().unpolish(self.start)
         self.start.style().polish(self.start)
+
+    def show_recording_choices(self):
+        self.start.setText(tr("New recording"))
+        self.quick_resume.setToolTip(str(self.dest))
+        self.quick_resume.setText(tr("Resume lecture"))
+        self.quick_resume.setChecked(False)
+        self.quick_resume.setEnabled(bool(self.device.currentData()))
+        self.quick_resume.show()
+
+    def resume_recent(self, checked):
+        if self.busy:
+            # A second click cancels the request while the previous files are being written.
+            self.quick_resume.setText(tr("Cancel resume") if checked else tr("Resume lecture"))
+            return
+        self.quick_resume.setChecked(False)
+        if self.recent_recording and self.recent_recording == self.dest:
+            self.request_start(resume=True)
+
+    def request_start(self, resume=False):
+        self.quick_resume.setChecked(resume)
+        if self.picker.currentData() and self.latest is None:
+            if not self.window_source:
+                auto_leave = self.auto_leave.isChecked()
+                self.select_window()
+                self.auto_leave.setChecked(auto_leave and self.auto_leave.isEnabled())
+            if not self.window_source:
+                self.quick_resume.setChecked(False)
+                self.warn(tr("Check the window preview before recording."))
+                return
+            if self.latest is None:
+                self.pending_controls = [w for w in self.controls + [self.start, self.quick_resume]
+                                         if w.isEnabled()]
+                for w in self.pending_controls:
+                    w.setEnabled(False)
+                self.state.setText(tr("Connecting to window…"))
+                self.waiting_for_preview.start(6000)
+                return
+        self.start_selected()
+
+    def restore_start_controls(self):
+        self.waiting_for_preview.stop()
+        for w in self.pending_controls:
+            w.setEnabled(True)
+        self.state.setText(tr("Ready to resume") if self.history else tr("Ready to record"))
+
+    def cancel_pending_start(self):
+        self.restore_start_controls()
+        self.quick_resume.setChecked(False)
+        self.warn(tr("Check the window preview before recording."))
+
+    def start_selected(self):
+        if self.quick_resume.isChecked():
+            self.quick_resume.setChecked(False)
+            try:
+                self.prepare_history(lecture.read_history(self.recent_recording), start_now=True)
+            except Exception as exc:
+                self.set_idle()
+                self.warn(str(exc))
+                return
+        self.begin()
 
     def set_idle(self):
         if self.history:
@@ -538,6 +614,10 @@ class Window(QMainWindow):
         for w in self.controls:
             w.setEnabled(True)
         self.change_button(False)
+        self.quick_resume.hide()
+        self.quick_resume.setChecked(False)
+        if self.recent_recording and self.dest == self.recent_recording:
+            self.show_recording_choices()
         self.start.setEnabled(bool(self.device.currentData()))
         self.retry.setEnabled(bool(self.picker.currentData()))
         self.mode_picker.setEnabled(bool(self.picker.currentData()))
@@ -575,7 +655,8 @@ class Window(QMainWindow):
         except Exception as exc:
             self.warn(str(exc))
 
-    def prepare_history(self, history):
+    def prepare_history(self, history, start_now=False):
+        self.quick_resume.hide()
         self.history = history
         self.dest = history.root
         self.subject.setCurrentText(history.subject)
@@ -588,6 +669,8 @@ class Window(QMainWindow):
         self.change_button(False)
         self.source = None
         self.warning.hide()
+        if start_now:
+            return  # begin() loads the transcript when starting immediately.
         self.load_previous()
         self.state.setText(tr("Ready to resume"))
         self.elapsed.setText(e.stamp(self.offset))
@@ -622,12 +705,7 @@ class Window(QMainWindow):
         if self.recording:
             self.stop()
         elif not self.busy:
-            if self.picker.currentData() and self.latest is None:
-                if not self.window_source:
-                    self.select_window()
-                self.warn(tr("Check the window preview before recording."))
-                return
-            self.begin()
+            self.request_start()
 
     def begin(self, path=None):
         title = self.title_edit.text().strip()
@@ -643,6 +721,8 @@ class Window(QMainWindow):
         except (OSError, ValueError) as exc:
             self.warn(f"Nie można utworzyć folderu. {exc}")
             return
+        self.recent_recording = None
+        self.quick_resume.hide()
         if path and self.picker.currentData():
             self.release_window()
             self.preview.setText(tr("Importing audio from file"))
@@ -685,7 +765,9 @@ class Window(QMainWindow):
         if self.picker.currentData():
             self.release_window()
             self.preview.setText(tr("Preview stopped"))
-            self.status_label.setText(tr("Click Resume before the next recording"))
+            self.status_label.setText(tr("Preview will restart with recording"))
+        self.change_button(False)
+        self.show_recording_choices()
         self.start.setEnabled(False)
         self.mark.setEnabled(False)
         self.state.setText(tr("Finishing transcript…"))
@@ -776,6 +858,9 @@ class Window(QMainWindow):
                     self.warn(f"Nie udało się połączyć części. {value} Nowe nagranie jest w {self.part}")
                 self.set_idle()
         elif name == "saved":
+            resume = self.quick_resume.isChecked()
+            if not self.importing and self.source.frames:
+                self.recent_recording = self.dest
             self.settings.setValue("lastLecture", str(self.dest))
             if self.issues:
                 self.warn(" ".join(self.issues))
@@ -783,6 +868,8 @@ class Window(QMainWindow):
             if not self.words:
                 self.empty.setText(tr("No speech detected. Check Nagranie.wav."))
             self.set_idle()
+            if resume and self.recent_recording:
+                self.request_start(resume=True)
         self.tick()
 
     def reset_exit(self):

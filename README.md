@@ -12,6 +12,10 @@ Uruchom skrót **Studia** na pulpicie lub dwukrotnie kliknij `Studia.cmd`. Domy�
 
 ## Kontynuacja wykładu
 
+Po kliknięciu **Stop recording** obok **New recording** pojawia się **Resume lecture**. Jedno kliknięcie wznawia ten sam wykład bez wybierania folderu. Jeśli trwa jeszcze zapis, wznowienie nastąpi po jego zakończeniu. Do tego czasu możesz kliknąć **Cancel resume**. Dźwięk z przerwy nie trafia do nagrania. Po wybraniu okna aplikacji program ponownie łączy się z nim przed rozpoczęciem zapisu. **New recording** tworzy oddzielny wykład.
+
+Żeby wrócić do wcześniejszego wykładu lub kontynuować po ponownym uruchomieniu programu, skorzystaj z przycisku w górnym pasku.
+
 1. Zakończ pierwszą część przez **Stop recording** i poczekaj na **Lecture saved**. Jeżeli nadal działa starsza wersja aplikacji, zamknij ją po zapisaniu i uruchom ponownie ze skrótu.
 2. Kliknij **Continue lecture** i wskaż podfolder wykładu zawierający pliki Nagranie.wav, Transkrypcja.txt i Wyklad.docx. Wczytasz tekst, czas, kadry oraz znaczniki. Samo otwarcie folderu nic nie dogrywa.
 3. Wybierz ponownie źródło dźwięku i okno aplikacji. Sprawdź podgląd i kliknij **Resume recording**. **Resume** obok miniatury dotyczy tylko podglądu obrazu.

@@ -27,6 +27,7 @@ QPushButton:hover { background: #ebf7f4; border-color: #89bfb5; }
 QPushButton:pressed { background: #d3eee7; }
 QPushButton:disabled, QComboBox:disabled, QLineEdit:disabled { background: #f3f6f7; color: #71858d; }
 QPushButton#primary, QPushButton#stop { background: #007b69; color: white; border: none; min-height: 32px; font: 600 11pt "Segoe UI"; }
+QPushButton#quickResume { min-height: 30px; padding: 7px 6px; font: 600 11pt "Segoe UI"; }
 QPushButton#primary:hover { background: #046758; }
 QPushButton#stop { background: #c64043; }
 QPushButton#stop:hover { background: #a92c32; }
