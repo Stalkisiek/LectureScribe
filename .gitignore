@@ -1,0 +1,22 @@
+.tools/
+.venv/
+models/
+Wyklady/
+__pycache__/
+*.log
+*.lnk
+*.pyc
+Studia.ini
+.env
+.env.*
+.studia.lock
+Czesci/
+Slajdy/
+Nagranie.wav
+Ekran.mkv
+Pokaz.mp4
+Wyklad.json
+Wyklad.docx
+Transkrypcja.txt
+Znaczniki.txt
+Do notatek.md

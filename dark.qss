@@ -1,0 +1,32 @@
+QWidget { color: #e6edf2; }
+QMainWindow, #background { background: #0e151d; }
+QFrame#card { background: #16212b; border-color: #293943; }
+QFrame#header { background: #131e27; border-bottom-color: #293943; }
+QFrame#hero { background: #103c40; border: 1px solid #225154; }
+QLabel#muted, QLabel#empty, QCheckBox { color: #adc0cd; }
+QLabel#alert { background: #4a3524; color: #ffdaab; }
+QLabel#hint { color: #c1e0e1; }
+QLineEdit, QComboBox { background: #101a23; border-color: #354752; selection-background-color: #10665c; }
+QComboBox QLineEdit { background: transparent; }
+QLineEdit:focus, QComboBox:focus { border-color: #53daba; }
+QComboBox::down-arrow { image: url(assets/down-dark.svg); }
+QComboBox QAbstractItemView { background: #192833; border-color: #354752; selection-background-color: #20534f; selection-color: white; }
+QPushButton { background: #1d2c37; border-color: #364953; }
+QPushButton:hover { background: #213e42; border-color: #50bca7; }
+QPushButton:pressed { background: #285752; }
+QPushButton:disabled, QComboBox:disabled, QLineEdit:disabled { background: #17242e; color: #8398a4; }
+QPushButton#primary { background: #43d5af; color: #052d27; }
+QPushButton#primary:hover { background: #71ebca; }
+QPushButton#stop { background: #e05a61; color: #170608; }
+QPushButton#stop:hover { background: #fc747c; }
+QPushButton#primary:disabled, QPushButton#stop:disabled { background: #2a3c48; color: #9eb4bf; }
+QPushButton#link { color: #68e1bf; }
+QPushButton#link:hover { background: #1b383b; }
+QPushButton#link:disabled { color: #849ba8; }
+QProgressBar#volume { background: #34444f; }
+QProgressBar#volume::chunk { background: #5ae1b8; }
+QTextBrowser { background: #16212b; color: #e6edf2; selection-background-color: #21695e; }
+QScrollBar:vertical { background: #101a23; width: 10px; }
+QScrollBar::handle:vertical { background: #475f6d; min-height: 24px; border-radius: 4px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
